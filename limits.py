@@ -2,11 +2,12 @@ import os
 import shutil
 import sys
 import tempfile
+from typing import ClassVar
 
 import humanize
 import psutil
 from textual.app import App, ComposeResult
-from textual.binding import Binding
+from textual.binding import Binding, BindingType
 from textual.containers import Container
 from textual.widgets import DataTable, Footer, Header
 
@@ -18,6 +19,21 @@ try:
     RESOURCE_AVAILABLE = True
 except ImportError:
     RESOURCE_AVAILABLE = False
+
+
+def get_rlimit(limit_name: str) -> tuple[int, int] | None:
+    """Return a resource limit's soft and hard values, if supported."""
+    if not RESOURCE_AVAILABLE:
+        return None
+
+    limit_id = getattr(resource, limit_name, None)
+    if limit_id is None:
+        return None
+
+    try:
+        return resource.getrlimit(limit_id)
+    except (AttributeError, OSError, ValueError):
+        return None
 
 
 def get_os_info() -> list[tuple]:
@@ -34,12 +50,16 @@ def get_os_info() -> list[tuple]:
     physical_cores = psutil.cpu_count(logical=False)
     logical_cores = psutil.cpu_count(logical=True)
     info.append(
-        ("CPU Physical Cores", str(physical_cores), "Number of physical CPU cores.")
+        (
+            "CPU Physical Cores",
+            str(physical_cores) if physical_cores is not None else "Unknown",
+            "Number of physical CPU cores.",
+        )
     )
     info.append(
         (
             "CPU Logical Processors",
-            str(logical_cores),
+            str(logical_cores) if logical_cores is not None else "Unknown",
             "Total number of CPU threads (hyper-threading).",
         )
     )
@@ -75,73 +95,137 @@ def get_os_info() -> list[tuple]:
     if RESOURCE_AVAILABLE:
         # Helper to format resource limits, which can be -1 for "unlimited"
         def format_limit(value, formatter=None):
-            if value in [-1, resource.RLIM_INFINITY]:
+            if value in (-1, getattr(resource, "RLIM_INFINITY", -1)):
                 return "Unlimited"
             return formatter(value) if formatter else f"{value:,}"
 
         # Max Open Files per process
-        soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
-        info.append(
-            (
-                "Max Open Files (Soft)",
-                format_limit(soft),
-                "The effective maximum number of open file descriptors per process.",
+        rlimit_nofile = get_rlimit("RLIMIT_NOFILE")
+        if rlimit_nofile is None:
+            info.append(
+                (
+                    "Max Open Files (Soft)",
+                    "Not Available",
+                    "The effective maximum number of open file descriptors per process.",
+                )
             )
-        )
-        info.append(
-            (
-                "Max Open Files (Hard)",
-                format_limit(hard),
-                "The absolute upper bound for the soft limit, set by the root user.",
+            info.append(
+                (
+                    "Max Open Files (Hard)",
+                    "Not Available",
+                    "The absolute upper bound for the soft limit, set by the root user.",
+                )
             )
-        )
+        else:
+            soft, hard = rlimit_nofile
+            info.append(
+                (
+                    "Max Open Files (Soft)",
+                    format_limit(soft),
+                    "The effective maximum number of open file descriptors per process.",
+                )
+            )
+            info.append(
+                (
+                    "Max Open Files (Hard)",
+                    format_limit(hard),
+                    "The absolute upper bound for the soft limit, set by the root user.",
+                )
+            )
 
         # Stack Size per process
-        soft, hard = resource.getrlimit(resource.RLIMIT_STACK)
-        info.append(
-            (
-                "Stack Size (Soft)",
-                format_limit(soft, lambda v: humanize.naturalsize(v, binary=True)),
-                "The effective maximum process stack size.",
+        rlimit_stack = get_rlimit("RLIMIT_STACK")
+        if rlimit_stack is None:
+            info.append(
+                (
+                    "Stack Size (Soft)",
+                    "Not Available",
+                    "The effective maximum process stack size.",
+                )
             )
-        )
-        info.append(
-            (
-                "Stack Size (Hard)",
-                format_limit(hard, lambda v: humanize.naturalsize(v, binary=True)),
-                "The absolute upper bound for the stack size.",
+            info.append(
+                (
+                    "Stack Size (Hard)",
+                    "Not Available",
+                    "The absolute upper bound for the stack size.",
+                )
             )
-        )
+        else:
+            soft, hard = rlimit_stack
+            info.append(
+                (
+                    "Stack Size (Soft)",
+                    format_limit(soft, lambda v: humanize.naturalsize(v, binary=True)),
+                    "The effective maximum process stack size.",
+                )
+            )
+            info.append(
+                (
+                    "Stack Size (Hard)",
+                    format_limit(hard, lambda v: humanize.naturalsize(v, binary=True)),
+                    "The absolute upper bound for the stack size.",
+                )
+            )
 
         # Max Processes per user
-        soft, hard = resource.getrlimit(resource.RLIMIT_NPROC)
-        info.append(
-            (
-                "Max Processes (Soft)",
-                format_limit(soft),
-                "The effective maximum number of processes a user can create.",
+        rlimit_nproc = get_rlimit("RLIMIT_NPROC")
+        if rlimit_nproc is None:
+            info.append(
+                (
+                    "Max Processes (Soft)",
+                    "Not Available",
+                    "The effective maximum number of processes a user can create.",
+                )
             )
-        )
+        else:
+            soft = rlimit_nproc[0]
+            info.append(
+                (
+                    "Max Processes (Soft)",
+                    format_limit(soft),
+                    "The effective maximum number of processes a user can create.",
+                )
+            )
 
         # Virtual Memory (Address Space) Limit
-        soft, hard = resource.getrlimit(resource.RLIMIT_AS)
-        info.append(
-            (
-                "Virtual Memory (Soft)",
-                format_limit(soft, lambda v: humanize.naturalsize(v, binary=True)),
-                "The effective max virtual memory (address space) a process can use.",
+        rlimit_as = get_rlimit("RLIMIT_AS")
+        if rlimit_as is None:
+            info.append(
+                (
+                    "Virtual Memory (Soft)",
+                    "Not Available",
+                    "The effective max virtual memory (address space) a process can use.",
+                )
             )
-        )
+        else:
+            soft = rlimit_as[0]
+            info.append(
+                (
+                    "Virtual Memory (Soft)",
+                    format_limit(soft, lambda v: humanize.naturalsize(v, binary=True)),
+                    "The effective max virtual memory (address space) a process can use.",
+                )
+            )
 
         # CPU Time Limit
-        soft, hard = resource.getrlimit(resource.RLIMIT_CPU)
-        info.append(
-            (
-                "CPU Time (Soft)",
-                format_limit(soft, humanize.naturaldelta),
-                "The max CPU time a process can consume before being sent a signal.",
+        rlimit_cpu = get_rlimit("RLIMIT_CPU")
+        if rlimit_cpu is None:
+            info.append(
+                (
+                    "CPU Time (Soft)",
+                    "Not Available",
+                    "The max CPU time a process can consume before being sent a signal.",
+                )
             )
-        )
+        else:
+            soft = rlimit_cpu[0]
+            info.append(
+                (
+                    "CPU Time (Soft)",
+                    format_limit(soft, humanize.naturaldelta),
+                    "The max CPU time a process can consume before being sent a signal.",
+                )
+            )
 
     else:
         info.append(
@@ -160,11 +244,11 @@ def get_os_info() -> list[tuple]:
         info.append(
             (
                 "Max Filename Length",
-                f"{max_filename} characters",
+                "Unlimited" if max_filename == -1 else f"{max_filename} characters",
                 f"For the filesystem at '{path}'.",
             )
         )
-    except (OSError, AttributeError):
+    except (OSError, AttributeError, ValueError):
         info.append(
             (
                 "Max Filename Length",
@@ -178,11 +262,11 @@ def get_os_info() -> list[tuple]:
         info.append(
             (
                 "Max Path Length",
-                f"{max_path} characters",
+                "Unlimited" if max_path == -1 else f"{max_path} characters",
                 f"For the filesystem at '{path}'.",
             )
         )
-    except (OSError, AttributeError):
+    except (OSError, AttributeError, ValueError):
         info.append(
             (
                 "Max Path Length",
@@ -283,8 +367,8 @@ class LimitsApp(App):
 
     TITLE = "OS Limits Viewer"
     SUB_TITLE = "Displays key OS and filesystem limits"
-    CSS_PATH = "limits.css"
-    BINDINGS = [
+    CSS_PATH = "limits.tcss"
+    BINDINGS: ClassVar[list[BindingType]] = [
         Binding("q", "quit", "Quit"),
         Binding("r", "refresh", "Refresh"),
     ]

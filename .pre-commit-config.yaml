@@ -21,20 +21,20 @@ repos:
 
   # Spelling & Typos
   - repo: https://github.com/codespell-project/codespell
-    rev: v2.4.1
+    rev: v2.4.3
     hooks:
       - id: codespell
         args: ["--skip=*.lock,package.json,package-lock.json"]
 
   # Python
   - repo: https://github.com/asottile/pyupgrade
-    rev: v3.21.2
+    rev: v3.22.0
     hooks:
       - id: pyupgrade
         args: [--py311-plus]
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.15.2
+    rev: v0.17.6
     hooks:
       - id: ruff
         args: [--fix]
@@ -42,7 +42,7 @@ repos:
 
   # Python: Security & Unused Deps
   - repo: https://github.com/pypa/pip-audit
-    rev: v2.10.0
+    rev: v2.10.1
     hooks:
       - id: pip-audit
         args: ["--local"]

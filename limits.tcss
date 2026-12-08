@@ -1,4 +1,4 @@
-/* os_viewer.css */
+/* limits.tcss */
 Screen {
     /* Use a vertical layout for the Header, Container, and Footer */
     layout: vertical;
